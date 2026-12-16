@@ -13,8 +13,6 @@ if (typeof window !== 'undefined') {
 }
 
 import { state } from './core/state.js';
-import './core/local-auth.js';
-import { restoreUserSession, isSessionActive } from './core/user-session.js';
 import { initRouter, registerRoute, navigate } from './core/router.js';
 import { renderShell, refreshHeader } from './ui/components/shell.js';
 import './ui/components/toast.js';
@@ -30,7 +28,6 @@ import { renderTransactionsPage, renderAddTransactionPage } from './ui/screens/t
 import { renderAddExpensePage, renderAddTransferPage } from './ui/screens/expenses.js';
 import { renderOnboardingPage } from './ui/screens/onboarding.js';
 import { renderProfilePage } from './ui/screens/profile.js';
-import { renderAuthPage } from './ui/screens/auth.js';
 
 // Less-used screens are loaded lazily via dynamic import (code-splitting)
 // - reports.js
@@ -60,10 +57,10 @@ async function init() {
   initialized = true;
 
   try {
-    // 1. Restore local account and hydrate only that account's database
-    await restoreUserSession();
+    // Load the single local workspace and its existing data.
+    await state.hydrate();
 
-    // 2. Register routes
+    // Register routes
     registerRoute('/dashboard', renderDashboardPage);
     registerRoute('/projects', renderProjectsPage);
     registerRoute('/project/:id', renderProjectDetailPage);
@@ -80,30 +77,14 @@ async function init() {
     registerRoute('/backup', renderBackupPageLazy);
     registerRoute('/settings', renderSettingsPageLazy);
     registerRoute('/profile', renderProfilePage);
-    registerRoute('/auth', renderAuthPage);
     registerRoute('/onboarding', renderOnboardingPage);
 
-    // 3. Wrap each route to render shell first then page
+    // Wrap each route to render shell first then page
     for (const [path, handler] of routesIterator()) {
       registerRoute(path, (params) => {
         const settings = state.data.settings || {};
-        // Require a local account before opening user data
-        if (!isSessionActive() && path !== '/auth') {
-          navigate('/auth');
-          return;
-        }
-        if (isSessionActive() && path === '/auth') {
-          navigate(settings.onboardingCompleted ? '/dashboard' : '/onboarding');
-          return;
-        }
-        if (!isSessionActive() && path === '/auth') {
-          document.getElementById('app').innerHTML = '<main id="page-content" class="min-h-screen"></main>';
-          handler(params);
-          if (window.lucide) window.lucide.createIcons();
-          return;
-        }
-        // If onboarding not completed and route isn't onboarding → redirect to onboarding
-        if (isSessionActive() && !settings.onboardingCompleted && path !== '/onboarding' && path !== '/auth') {
+        // If onboarding has not been completed, guide the user through it once.
+        if (!settings.onboardingCompleted && path !== '/onboarding') {
           navigate('/onboarding');
           return;
         }
@@ -120,7 +101,7 @@ async function init() {
       });
     }
 
-    // 4. Initialize router (will trigger initial route)
+    // Initialize router (will trigger initial route)
     initRouter();
   } catch (e) {
     console.error('App init failed:', e);
@@ -167,7 +148,6 @@ function routesIterator() {
     ['/backup', renderBackupPageLazy],
     ['/settings', renderSettingsPageLazy],
     ['/profile', renderProfilePage],
-    ['/auth', renderAuthPage],
     ['/onboarding', renderOnboardingPage]
   ];
 }
