@@ -10,7 +10,7 @@ const cache = {
   onboarding:{completed:false,step:0}, dashboardShortcuts:[...DEFAULT_DASHBOARD_SHORTCUTS],
   autoBackup:{enabled:false,lastBackup:null,data:null}, templates:[]
 };
-const API='/server/api.php';
+const API='/server/api.php';\nlet writeQueue=Promise.resolve();
 async function remote(action,body) {
   const response=await fetch(`${API}?action=${action}`,{
     method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',
@@ -61,7 +61,7 @@ export const storage = {
     cache.settings={...DEFAULT_SETTINGS};cache.customOrders={...DEFAULT_CUSTOM_ORDERS};
     cache.onboarding={completed:false,step:0};cache.dashboardShortcuts=[...DEFAULT_DASHBOARD_SHORTCUTS];
     cache.autoBackup={enabled:false,lastBackup:null,data:null};cache.templates=[];
-    remote('settings.clear').catch(error=>console.error('Server settings clear failed:',error));
+    writeQueue=writeQueue.then(()=>remote('settings.clear')).catch(error=>console.error('Server settings clear failed:',error));\n    return writeQueue;
   },
   exportAll(){
     return {
@@ -71,7 +71,7 @@ export const storage = {
   },
   importAll(data){
     if(data.SETTINGS)this.saveSettings(data.SETTINGS);
-    if(data.CUSTOM_ORDERS)this.customOrders=data.CUSTOM_ORDERS;
+    if(data.CUSTOM_ORDERS){cache.customOrders=data.CUSTOM_ORDERS;persist('customOrders',cache.customOrders);}
     if(data.ONBOARDING)this.saveOnboardingState(data.ONBOARDING);
     if(data.DASHBOARD_SHORTCUTS)this.saveDashboardShortcuts(data.DASHBOARD_SHORTCUTS);
     if(data.AUTO_BACKUP)this.saveAutoBackup(data.AUTO_BACKUP);
