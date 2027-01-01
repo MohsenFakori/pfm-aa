@@ -161,7 +161,7 @@ function renderAutoBackupCard(settings) {
     <div class="glass rounded-2xl p-4">
       <div class="flex items-start gap-3 mb-2">
         <div class="w-11 h-11 rounded-xl bg-success-soft text-success flex items-center justify-center shrink-0"><i data-lucide="refresh-cw" class="w-5 h-5"></i></div>
-        <div class="flex-1"><h3 class="text-sm font-bold mb-1">بکاپ خودکار</h3><p class="text-xs text-fg-muted">فعال‌سازی بکاپ خودکار در localStorage</p></div>
+        <div class="flex-1"><h3 class="text-sm font-bold mb-1">بکاپ خودکار</h3><p class="text-xs text-fg-muted">ذخیره نسخه پشتیبان در فضای امن سرور</p></div>
         <button onclick="window.__toggleAutoBackup()" class="relative w-12 h-7 rounded-full transition ${enabled ? 'bg-success' : 'bg-white/15'}" aria-label="تغییر وضعیت بکاپ خودکار">
           <span class="absolute top-0.5 ${enabled ? 'left-0.5' : 'right-0.5'} w-6 h-6 rounded-full bg-white shadow-md transition-all"></span>
         </button>
