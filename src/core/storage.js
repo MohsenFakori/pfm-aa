@@ -63,7 +63,7 @@ export const storage = {
     cache.autoBackup={enabled:false,lastBackup:null,data:null};cache.templates=[];
     writeQueue=writeQueue.then(()=>remote('settings.clear')).catch(error=>console.error('Server settings clear failed:',error));\n    return writeQueue;
   },
-  exportAll(){
+  flush(){return writeQueue;},\n  exportAll(){
     return {
       SETTINGS:cache.settings,CUSTOM_ORDERS:cache.customOrders,ONBOARDING:cache.onboarding,
       DASHBOARD_SHORTCUTS:cache.dashboardShortcuts,AUTO_BACKUP:cache.autoBackup,TEMPLATES:cache.templates
