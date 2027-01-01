@@ -1,4 +1,5 @@
-// Server-backed settings with a synchronous in-memory facade for existing UI modules.
+import { offlineStore } from './offline-store.js';
+
 const DEFAULT_SETTINGS = {
   userName:'', avatarColor:'brand', avatarIcon:'', unit:'toman', calendar:'jalali',
   theme:'dark', autoBackup:false, lastBackup:null, onboardingCompleted:false
@@ -12,6 +13,21 @@ const cache = {
 };
 const API='/server/api.php';
 let writeQueue=Promise.resolve();
+
+function snapshot() {
+  return {
+    SETTINGS:cache.settings,CUSTOM_ORDERS:cache.customOrders,ONBOARDING:cache.onboarding,
+    DASHBOARD_SHORTCUTS:cache.dashboardShortcuts,AUTO_BACKUP:cache.autoBackup,TEMPLATES:cache.templates
+  };
+}
+function applySnapshot(data = {}) {
+  if(data.SETTINGS)cache.settings={...DEFAULT_SETTINGS,...data.SETTINGS};
+  if(data.CUSTOM_ORDERS)cache.customOrders={...DEFAULT_CUSTOM_ORDERS,...data.CUSTOM_ORDERS};
+  if(data.ONBOARDING)cache.onboarding=data.ONBOARDING;
+  if(Array.isArray(data.DASHBOARD_SHORTCUTS))cache.dashboardShortcuts=data.DASHBOARD_SHORTCUTS;
+  if(data.AUTO_BACKUP)cache.autoBackup=data.AUTO_BACKUP;
+  if(Array.isArray(data.TEMPLATES))cache.templates=data.TEMPLATES;
+}
 async function remote(action,body) {
   const response=await fetch(`${API}?action=${action}`,{
     method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',
@@ -20,65 +36,85 @@ async function remote(action,body) {
   });
   const result=await response.json();
   if(!response.ok||!result.ok) {
-    if(response.status===401) window.dispatchEvent(new CustomEvent('pfm:unauthorized'));
+    if(response.status===401)window.dispatchEvent(new CustomEvent('pfm:unauthorized'));
     throw new Error(result.error||'خطا در ذخیره‌سازی اطلاعات');
   }
   return result;
 }
+async function persistLocal() {
+  await offlineStore.setMeta('settingsCache',snapshot());
+  await offlineStore.setMeta('settingsPending',true);
+}
+async function flushPendingSettings() {
+  if(!navigator.onLine)return;
+  const pending=await offlineStore.getMeta('settingsPending');
+  if(!pending)return;
+  const data=snapshot();
+  const entries=[
+    ['settings',data.SETTINGS],['customOrders',data.CUSTOM_ORDERS],['onboarding',data.ONBOARDING],
+    ['dashboardShortcuts',data.DASHBOARD_SHORTCUTS],['autoBackup',data.AUTO_BACKUP],['templates',data.TEMPLATES]
+  ];
+  for(const [key,value] of entries)await remote('settings.save',{key,value});
+  await offlineStore.setMeta('settingsPending',false);
+}
 function persist(key,value) {
-  // Serialize writes to preserve ordering during backup restoration.
-  writeQueue=writeQueue.then(()=>remote('settings.save',{key,value})).catch(error=>{
-    console.error('Server settings save failed:',key,error);
-    window.dispatchEvent(new CustomEvent('pfm:storage-error',{detail:{key,message:error.message}}));
+  writeQueue=writeQueue.then(async()=>{
+    await persistLocal();
+    if(navigator.onLine) {
+      try { await flushPendingSettings(); }
+      catch(error) {
+        console.error('Settings sync deferred:',error);
+        window.dispatchEvent(new CustomEvent('pfm:storage-error',{detail:{key,message:error.message}}));
+      }
+    }
   });
   return writeQueue;
 }
+
 export const storage = {
   async loadRemote() {
-    const result=await remote('settings.get');
-    const s=result.settings||{};
-    cache.settings={...DEFAULT_SETTINGS,...(s.settings||{})};
-    cache.customOrders={...DEFAULT_CUSTOM_ORDERS,...(s.customOrders||{})};
-    cache.onboarding=s.onboarding||{completed:false,step:0};
-    cache.dashboardShortcuts=Array.isArray(s.dashboardShortcuts)?s.dashboardShortcuts:[...DEFAULT_DASHBOARD_SHORTCUTS];
-    cache.autoBackup=s.autoBackup||{enabled:false,lastBackup:null,data:null};
-    cache.templates=Array.isArray(s.templates)?s.templates:[];
-    return cache;
+    try {
+      const result=await remote('settings.get');
+      const s=result.settings||{};
+      cache.settings={...DEFAULT_SETTINGS,...(s.settings||{})};
+      cache.customOrders={...DEFAULT_CUSTOM_ORDERS,...(s.customOrders||{})};
+      cache.onboarding=s.onboarding||{completed:false,step:0};
+      cache.dashboardShortcuts=Array.isArray(s.dashboardShortcuts)?s.dashboardShortcuts:[...DEFAULT_DASHBOARD_SHORTCUTS];
+      cache.autoBackup=s.autoBackup||{enabled:false,lastBackup:null,data:null};
+      cache.templates=Array.isArray(s.templates)?s.templates:[];
+      await offlineStore.setMeta('settingsCache',snapshot());
+      return cache;
+    } catch(error) {
+      const local=await offlineStore.getMeta('settingsCache');
+      if(!local)throw error;
+      applySnapshot(local);
+      return cache;
+    }
   },
   getSettings(){return {...cache.settings};},
-  saveSettings(settings){cache.settings={...cache.settings,...settings};persist('settings',cache.settings);return {...cache.settings};},
+  saveSettings(settings){cache.settings={...cache.settings,...settings};persist('settings');return {...cache.settings};},
   getCustomOrders(){return {...cache.customOrders};},
   getCustomOrder(key){return cache.customOrders[key]||[];},
-  saveCustomOrder(key,ids){cache.customOrders={...cache.customOrders,[key]:ids};persist('customOrders',cache.customOrders);return cache.customOrders;},
+  saveCustomOrder(key,ids){cache.customOrders={...cache.customOrders,[key]:ids};persist('customOrders');return cache.customOrders;},
   getAllCustomOrders(){return {...cache.customOrders};},
   getOnboardingState(){return {...cache.onboarding};},
-  saveOnboardingState(value){cache.onboarding=value;persist('onboarding',value);},
+  saveOnboardingState(value){cache.onboarding=value;persist('onboarding');},
   getDashboardShortcuts(){return [...cache.dashboardShortcuts];},
-  saveDashboardShortcuts(ids){cache.dashboardShortcuts=[...ids];persist('dashboardShortcuts',cache.dashboardShortcuts);},
+  saveDashboardShortcuts(ids){cache.dashboardShortcuts=[...ids];persist('dashboardShortcuts');},
   getAutoBackup(){return {...cache.autoBackup};},
-  saveAutoBackup(value){cache.autoBackup=value;persist('autoBackup',value);},
+  saveAutoBackup(value){cache.autoBackup=value;persist('autoBackup');},
   getTemplates(){return [...cache.templates];},
-  saveTemplates(value){cache.templates=[...value];persist('templates',cache.templates);},
+  saveTemplates(value){cache.templates=[...value];persist('templates');},
   clearAll(){
     cache.settings={...DEFAULT_SETTINGS};cache.customOrders={...DEFAULT_CUSTOM_ORDERS};
     cache.onboarding={completed:false,step:0};cache.dashboardShortcuts=[...DEFAULT_DASHBOARD_SHORTCUTS];
     cache.autoBackup={enabled:false,lastBackup:null,data:null};cache.templates=[];
-    writeQueue=writeQueue.then(()=>remote('settings.clear')).catch(error=>console.error('Server settings clear failed:',error));
+    writeQueue=writeQueue.then(async()=>{await persistLocal();if(navigator.onLine)await flushPendingSettings();});
     return writeQueue;
   },
   flush(){return writeQueue;},
-  exportAll(){
-    return {
-      SETTINGS:cache.settings,CUSTOM_ORDERS:cache.customOrders,ONBOARDING:cache.onboarding,
-      DASHBOARD_SHORTCUTS:cache.dashboardShortcuts,AUTO_BACKUP:cache.autoBackup,TEMPLATES:cache.templates
-    };
-  },
-  importAll(data){
-    if(data.SETTINGS)this.saveSettings(data.SETTINGS);
-    if(data.CUSTOM_ORDERS){cache.customOrders=data.CUSTOM_ORDERS;persist('customOrders',cache.customOrders);}
-    if(data.ONBOARDING)this.saveOnboardingState(data.ONBOARDING);
-    if(data.DASHBOARD_SHORTCUTS)this.saveDashboardShortcuts(data.DASHBOARD_SHORTCUTS);
-    if(data.AUTO_BACKUP)this.saveAutoBackup(data.AUTO_BACKUP);
-    if(data.TEMPLATES)this.saveTemplates(data.TEMPLATES);
-  }
+  exportAll(){return snapshot();},
+  importAll(data){applySnapshot(data);persist('import');}
 };
+
+window.addEventListener('online',()=>{flushPendingSettings().catch(error=>console.error('Settings sync failed:',error));});
