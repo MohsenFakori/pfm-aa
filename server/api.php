@@ -68,11 +68,21 @@ try {
     }
     if ($action === 'auth.login' && $method === 'POST') {
         $data = input();
+        $now = time();
+        if (!isset($_SESSION['pfm_login_window']) || $now - (int)$_SESSION['pfm_login_window'] > 900) {
+            $_SESSION['pfm_login_window'] = $now;
+            $_SESSION['pfm_login_failures'] = 0;
+        }
+        if ((int)($_SESSION['pfm_login_failures'] ?? 0) >= 5) {
+            respond(['ok' => false, 'error' => 'تلاش‌های ورود بیش از حد مجاز است؛ ۱۵ دقیقه دیگر تلاش کنید.'], 429);
+        }
         $password = (string)($data['password'] ?? '');
         if (!password_verify($password, (string)$config['password_hash'])) {
-            usleep(450000);
+            $_SESSION['pfm_login_failures'] = (int)($_SESSION['pfm_login_failures'] ?? 0) + 1;
+            usleep(500000);
             respond(['ok' => false, 'error' => 'رمز عبور نادرست است'], 401);
         }
+        unset($_SESSION['pfm_login_failures'], $_SESSION['pfm_login_window']);
         session_regenerate_id(true);
         $_SESSION['pfm_authenticated'] = true;
         $_SESSION['pfm_login_at'] = time();
