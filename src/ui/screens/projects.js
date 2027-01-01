@@ -933,8 +933,8 @@ async function saveProject() {
       projectId = project.id;
     }
 
-    for (const pid of projectFormState.selectedPartners) {
-      const percentage = projectFormState.partnerShares[pid] || 0;
+    for (const pid of [...new Set(projectFormState.selectedPartners)]) {
+      const percentage = Number(projectFormState.partnerShares[pid]) || 0;
       if (percentage > 0) {
         const share = await repo.projectShares.create({ projectId, partnerId: pid, percentage });
         state.updateEntity('projectShares', share);
