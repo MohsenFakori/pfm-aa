@@ -128,8 +128,11 @@ try {
         $record = $data['record'] ?? null;
         if (!validStore($store) || !is_array($record) || empty($record['id'])) respond(['ok' => false, 'error' => 'Invalid record'], 400);
         $payload = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $id = (string)$record['id'];
+
+        // Last-write-wins: the most recently synchronized version replaces the previous one.
         $stmt = $db->prepare('INSERT INTO pfm_records (store_name, record_id, payload) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = CURRENT_TIMESTAMP');
-        $stmt->execute([$store, (string)$record['id'], $payload]);
+        $stmt->execute([$store, $id, $payload]);
         respond(['ok' => true, 'item' => $record]);
     }
     if ($action === 'data.delete' && $method === 'POST') {

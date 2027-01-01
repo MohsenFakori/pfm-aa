@@ -371,7 +371,7 @@ function applyTemplate(tpl) {
     projectFormState.selectedPartners = Object.keys(tpl.partnerShares)
       .filter(pid => validPartnerIds.includes(pid));
     projectFormState.partnerShares = {};
-    for (const pid of projectFormState.selectedPartners) {
+    for (const pid of [...new Set(projectFormState.selectedPartners)]) {
       projectFormState.partnerShares[pid] = tpl.partnerShares[pid];
     }
   }
@@ -422,10 +422,18 @@ function openProjectForm(id = null) {
       projectFormState.note = project.note || '';
       projectFormState.pinned = project.pinned || false;
 
-      const existingShares = (state.data.projectShares || []).filter(s => s.projectId === id);
+      // یک شریک باید برای هر پروژه فقط یک رکورد سهم فعال داشته باشد.
+      // داده‌های تکراری قدیمی نباید باعث چندبار شمرده‌شدن درصد یک شریک شوند.
+      const existingShares = (state.data.projectShares || [])
+        .filter(s => s.projectId === id && !s.deletedAt && !s._syncDeleted)
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+      const seenPartnerIds = new Set();
       for (const share of existingShares) {
+        if (!share.partnerId || seenPartnerIds.has(share.partnerId)) continue;
+        seenPartnerIds.add(share.partnerId);
         projectFormState.selectedPartners.push(share.partnerId);
-        projectFormState.partnerShares[share.partnerId] = share.percentage;
+        const percentage = Number(share.percentage);
+        projectFormState.partnerShares[share.partnerId] = Number.isFinite(percentage) ? percentage : 0;
       }
     }
   }
@@ -633,7 +641,7 @@ function renderStep2() {
     `;
   }
 
-  const sum = projectFormState.selectedPartners.reduce((s, pid) => s + (projectFormState.partnerShares[pid] || 0), 0);
+  const sum = [...new Set(projectFormState.selectedPartners)].reduce((s, pid) => s + (Number(projectFormState.partnerShares[pid]) || 0), 0);
   const sumValid = projectFormState.selectedPartners.length === 0 || sum === 100;
 
   return `
@@ -760,7 +768,7 @@ function attachProjectFormListeners() {
 }
 
 function updatePartnerSumDisplay() {
-  const sum = projectFormState.selectedPartners.reduce((s, pid) => s + (projectFormState.partnerShares[pid] || 0), 0);
+  const sum = [...new Set(projectFormState.selectedPartners)].reduce((s, pid) => s + (Number(projectFormState.partnerShares[pid]) || 0), 0);
   const sumValid = projectFormState.selectedPartners.length === 0 || sum === 100;
   const sumEl = document.getElementById('partner-sum-display');
   if (sumEl) {
@@ -800,7 +808,7 @@ function togglePartner(pid) {
 }
 
 function distributeEqually() {
-  const selected = projectFormState.selectedPartners;
+  const selected = [...new Set(projectFormState.selectedPartners)];
   if (selected.length === 0) return;
   const each = Math.floor(100 / selected.length);
   const remainder = 100 - each * selected.length;
@@ -884,7 +892,7 @@ function validateStep1() {
 }
 
 function validateStep2() {
-  const selected = projectFormState.selectedPartners;
+  const selected = [...new Set(projectFormState.selectedPartners)];
   if (selected.length === 0) return true;
   const sum = selected.reduce((s, pid) => s + (projectFormState.partnerShares[pid] || 0), 0);
   if (sum !== 100) { showToast('جمع سهم شرکا باید ۱۰۰٪ باشد', 'error'); return false; }
@@ -925,8 +933,8 @@ async function saveProject() {
       projectId = project.id;
     }
 
-    for (const pid of projectFormState.selectedPartners) {
-      const percentage = projectFormState.partnerShares[pid] || 0;
+    for (const pid of [...new Set(projectFormState.selectedPartners)]) {
+      const percentage = Number(projectFormState.partnerShares[pid]) || 0;
       if (percentage > 0) {
         const share = await repo.projectShares.create({ projectId, partnerId: pid, percentage });
         state.updateEntity('projectShares', share);

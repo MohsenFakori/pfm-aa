@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/shared-host-deployment
+      - feature/pwa-offline-sync
   pull_request:
     branches:
       - main
@@ -14,6 +15,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - name: Lint PHP endpoints
+        run: |
+          php -l server/api.php
+          php -l server/setup.php
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
