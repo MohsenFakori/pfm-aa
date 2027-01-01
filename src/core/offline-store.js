@@ -82,12 +82,13 @@ export const offlineStore = {
   async queue() {
     return (await run('queue', 'readonly', s => s.getAll())) || [];
   },
-  async setConflict(store, id, conflict) {
+  async setConflict(store, id, conflict, expectedVersion = null) {
     const key = recordKey(store, id);
     const row = await run('queue', 'readonly', s => s.get(key));
-    if (!row) return;
+    if (!row || (expectedVersion !== null && row.queueVersion !== expectedVersion)) return false;
     row.conflict = conflict;
-    return run('queue', 'readwrite', s => s.put(row));
+    await run('queue', 'readwrite', s => s.put(row));
+    return true;
   },
   async getQueueItem(store, id) {
     return run('queue', 'readonly', s => s.get(recordKey(store, id)));
