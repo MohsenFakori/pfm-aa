@@ -326,6 +326,8 @@ async function applyBackupData(backup) {
   if (backup.data.autoBackup && typeof backup.data.autoBackup === 'object') {
     storage.saveAutoBackup(backup.data.autoBackup);
   }
+  if (Array.isArray(backup.data.templates)) storage.saveTemplates(backup.data.templates);
+  await storage.flush();
   return BACKUP_STORE_KEYS.reduce((count, key) => count + (Array.isArray(backup.data[key]) ? backup.data[key].length : 0), 0);
 }
 
@@ -349,6 +351,7 @@ function clearAllData() {
           try {
             await db.clearAll();
             storage.clearAll();
+            await storage.flush();
             await state.hydrate();
             showToast('همه داده‌ها پاک شد', 'success');
             navigate('/onboarding');
