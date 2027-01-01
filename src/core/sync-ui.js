@@ -91,15 +91,19 @@ async function getRelatedData(db) {
   return Object.fromEntries(entries);
 }
 function buildDifferences(conflict, related) {
-  const local = conflict.local && !conflict.local._syncDeleted ? conflict.local : null;
-  const current = conflict.current && !conflict.current._syncDeleted ? conflict.current : null;
-  if (!local || !current) return [];
+  const unwrap = value => value?.record || value?.item || value;
+  const local = unwrap(conflict.local);
+  const current = unwrap(conflict.current);
+  const base = unwrap(conflict.base);
+  if (!local || !current || local._syncDeleted || current._syncDeleted) return [];
   const keys = [...new Set([...Object.keys(local), ...Object.keys(current)])]
     .filter(key => !hiddenFields.has(key) && !sameValue(local[key], current[key]));
   return keys.map(key => ({
     label: humanLabel(key),
     local: displayValue(key, local[key], related),
-    current: displayValue(key, current[key], related)
+    current: displayValue(key, current[key], related),
+    base: base && Object.prototype.hasOwnProperty.call(base, key)
+      ? displayValue(key, base[key], related) : '—'
   }));
 }
 
@@ -169,6 +173,7 @@ export function initSyncUI(db) {
       <div class="pfm-diff-row">
         <div class="pfm-diff-label">${escapeHtml(item.label)}</div>
         <div class="pfm-diff-values">
+          <div><span>قبل از تغییر</span><strong>${escapeHtml(item.base)}</strong></div>
           <div><span>این دستگاه</span><strong>${escapeHtml(item.local)}</strong></div>
           <div><span>روی سرور</span><strong>${escapeHtml(item.current)}</strong></div>
         </div>
