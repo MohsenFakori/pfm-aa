@@ -10,7 +10,8 @@ const cache = {
   onboarding:{completed:false,step:0}, dashboardShortcuts:[...DEFAULT_DASHBOARD_SHORTCUTS],
   autoBackup:{enabled:false,lastBackup:null,data:null}, templates:[]
 };
-const API='/server/api.php';\nlet writeQueue=Promise.resolve();
+const API='/server/api.php';
+let writeQueue=Promise.resolve();
 async function remote(action,body) {
   const response=await fetch(`${API}?action=${action}`,{
     method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',
@@ -61,9 +62,11 @@ export const storage = {
     cache.settings={...DEFAULT_SETTINGS};cache.customOrders={...DEFAULT_CUSTOM_ORDERS};
     cache.onboarding={completed:false,step:0};cache.dashboardShortcuts=[...DEFAULT_DASHBOARD_SHORTCUTS];
     cache.autoBackup={enabled:false,lastBackup:null,data:null};cache.templates=[];
-    writeQueue=writeQueue.then(()=>remote('settings.clear')).catch(error=>console.error('Server settings clear failed:',error));\n    return writeQueue;
+    writeQueue=writeQueue.then(()=>remote('settings.clear')).catch(error=>console.error('Server settings clear failed:',error));
+    return writeQueue;
   },
-  flush(){return writeQueue;},\n  exportAll(){
+  flush(){return writeQueue;},
+  exportAll(){
     return {
       SETTINGS:cache.settings,CUSTOM_ORDERS:cache.customOrders,ONBOARDING:cache.onboarding,
       DASHBOARD_SHORTCUTS:cache.dashboardShortcuts,AUTO_BACKUP:cache.autoBackup,TEMPLATES:cache.templates
