@@ -146,6 +146,7 @@ async function syncNow() {
 
 async function resolveConflict(conflict, choice) {
   const { store, id, local, current, base } = conflict;
+  try {
   if (choice === 'server') {
     if (current) await offlineStore.put(store, current);
     else await offlineStore.remove(store, id);
@@ -181,6 +182,15 @@ async function resolveConflict(conflict, choice) {
   }
   window.dispatchEvent(new CustomEvent('pfm:conflict-resolved', { detail:{ store, id, choice } }));
   await syncNow();
+  } catch (error) {
+    if (error.status === 409 && error.payload?.conflict) {
+      conflict.current = error.payload.current || null;
+      conflict.detectedAt = Date.now();
+      await offlineStore.setConflict(store, id, conflict);
+      window.dispatchEvent(new CustomEvent('pfm:sync-conflict-updated', { detail:conflict }));
+    }
+    throw error;
+  }
 }
 
 export const db = {
