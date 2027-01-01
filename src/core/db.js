@@ -230,7 +230,7 @@ export const db = {
     const previous = await offlineStore.get(storeName, record.id);
     await offlineStore.put(storeName, record);
     await offlineStore.enqueue(storeName, record, previous?.updatedAt ?? null, previous);
-    syncNow();
+    if (!batching) syncNow();
     return record;
   },
   async getById(storeName, id) {
