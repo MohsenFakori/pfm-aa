@@ -105,7 +105,7 @@ export const reports = {
         settings: storage.getSettings ? storage.getSettings() : {},
         customOrders: storage.getAllCustomOrders ? storage.getAllCustomOrders() : (storage.getCustomOrders ? storage.getCustomOrders() : {}),
         dashboardShortcuts: storage.getDashboardShortcuts ? storage.getDashboardShortcuts() : [],
-        autoBackup: storage.getAutoBackup ? storage.getAutoBackup() : null
+        autoBackup: storage.getAutoBackup ? storage.getAutoBackup() : null,\n        templates: storage.getTemplates ? storage.getTemplates() : []
       }
     };
   }
