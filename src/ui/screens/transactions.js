@@ -933,6 +933,7 @@ async function txFormSave() {
 function deleteReceipt(id) {
   const receipt = (state.data.receipts || []).find(r => r.id === id);
   if (!receipt) return;
+  if (!window.confirm('آیا از حذف این دریافتی مطمئن هستید؟')) return;
 
   (async () => {
     try {
@@ -966,6 +967,7 @@ function deleteReceipt(id) {
 function deleteExpense(id) {
   const expense = (state.data.expenses || []).find(e => e.id === id);
   if (!expense) return;
+  if (!window.confirm('آیا از حذف این هزینه مطمئن هستید؟')) return;
 
   (async () => {
     try {
@@ -998,6 +1000,7 @@ function deleteExpense(id) {
 function deleteTransfer(id, afterChange = renderTransactionsPage) {
   const transfer = (state.data.partnerTransfers || []).find(t => t.id === id);
   if (!transfer) return;
+  if (!window.confirm('آیا از حذف این انتقال مطمئن هستید؟')) return;
 
   (async () => {
     try {

@@ -82,22 +82,19 @@ async function syncNow() {
     try {
       const queued = await offlineStore.queue();
       for (const item of queued) {
-        if (item.conflict) {
-          conflicts++;
-          window.dispatchEvent(new CustomEvent('pfm:sync-conflict', { detail:item.conflict }));
-          continue;
-        }
+        // Clear conflict markers left by earlier app versions; synchronization now uses last-write-wins.
+        if (item.conflict) await offlineStore.setConflict(item.store, item.record.id, null, item.queueVersion ?? null);
         try {
           let savedRecord = null;
           if (item.record?._syncDeleted) {
             await request('data.delete', {
               method: 'POST',
-              body: { store: item.store, id: item.record.id, expectedUpdatedAt: item.baseUpdatedAt, expectedRecord:item.baseRecord }
+              body: { store: item.store, id: item.record.id }
             });
           } else {
             const result = await request('data.save', {
               method: 'POST',
-              body: { store: item.store, record: item.record, expectedUpdatedAt: item.baseUpdatedAt, expectedRecord:item.baseRecord }
+              body: { store: item.store, record: item.record }
             });
             savedRecord = result.item || item.record;
           }
@@ -112,21 +109,7 @@ async function syncNow() {
           }
           synced++;
         } catch (error) {
-          if (error.status === 409 && error.payload?.conflict) {
-            const latest = await offlineStore.getQueueItem(item.store, item.record.id);
-            if (latest) {
-              const conflict = {
-                store: item.store, id: item.record.id, local: latest.record,
-                current: error.payload.current || null, base: latest.baseRecord || null,
-                queueVersion:latest.queueVersion, detectedAt: Date.now()
-              };
-              const stored = await offlineStore.setConflict(item.store, item.record.id, conflict, latest.queueVersion);
-              if (stored !== false) {
-                conflicts++;
-                window.dispatchEvent(new CustomEvent('pfm:sync-conflict', { detail: conflict }));
-              }
-            }
-          } else if (error.status === 401) {
+          if (error.status === 401) {
             emitSyncStatus('auth-required', { pending: queued.length - synced });
             return { synced, conflicts, authRequired: true };
           } else if (error.status === 0) {
@@ -164,55 +147,6 @@ async function syncNow() {
     }
   })();
   return syncPromise;
-}
-
-async function resolveConflict(conflict, choice) {
-  const { store, id, local, current, base } = conflict;
-  try {
-  if (choice === 'server') {
-    if (current) await offlineStore.put(store, current);
-    else await offlineStore.remove(store, id);
-    await offlineStore.dequeue(store, id);
-  } else if (choice === 'local') {
-    if (local?._syncDeleted) {
-      await request('data.delete', { method:'POST', body:{ store, id, expectedUpdatedAt: current?.updatedAt ?? null, expectedRecord:current } });
-      await offlineStore.remove(store, id);
-    } else {
-      const result = await request('data.save', {
-        method:'POST',
-        body:{ store, record:local, expectedUpdatedAt:current?.updatedAt ?? null, expectedRecord:current }
-      });
-      await offlineStore.put(store, result.item || local);
-    }
-    await offlineStore.dequeue(store, id);
-  } else if (choice === 'discard') {
-    if (base) {
-      const result = await request('data.save', {
-        method:'POST',
-        body:{ store, record:base, expectedUpdatedAt:current?.updatedAt ?? null, expectedRecord:current }
-      });
-      await offlineStore.put(store, result.item || base);
-    } else {
-      if (current) await request('data.delete', {
-        method:'POST', body:{ store, id, expectedUpdatedAt:current.updatedAt, expectedRecord:current }
-      });
-      await offlineStore.remove(store, id);
-    }
-    await offlineStore.dequeue(store, id);
-  } else {
-    throw new Error('Unknown conflict resolution');
-  }
-  window.dispatchEvent(new CustomEvent('pfm:conflict-resolved', { detail:{ store, id, choice } }));
-  await syncNow();
-  } catch (error) {
-    if (error.status === 409 && error.payload?.conflict) {
-      conflict.current = error.payload.current || null;
-      conflict.detectedAt = Date.now();
-      await offlineStore.setConflict(store, id, conflict);
-      window.dispatchEvent(new CustomEvent('pfm:sync-conflict-updated', { detail:conflict }));
-    }
-    throw error;
-  }
 }
 
 export const db = {
@@ -287,10 +221,9 @@ export const db = {
     return records;
   },
   syncNow,
-  resolveConflict,
   async syncState() {
     const queue = await offlineStore.queue();
-    return { pending:queue.length, conflicts:queue.filter(x => x.conflict).length, syncing };
+    return { pending:queue.length, conflicts:0, syncing };
   },
   async hasLocalSession() {
     return Boolean(await offlineStore.getMeta('authenticated'));
