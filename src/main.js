@@ -7,6 +7,8 @@ if(typeof window!=='undefined'){
   window.lucide={createIcons:renderIcons,icons};
 }
 import {state} from './core/state.js';
+import {db} from './core/db.js';
+import {initSyncUI} from './core/sync-ui.js';
 import {initRouter,registerRoute,navigate} from './core/router.js';
 import {renderShell,refreshHeader} from './ui/components/shell.js';
 import './ui/components/toast.js';
@@ -37,27 +39,43 @@ function showLogin(message=''){
     try{
       const response=await fetch(API+'?action=auth.login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('pfm-password').value})});
       const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'ورود ناموفق بود');
+      await db.setLocalSession(true);
       await init();
     }catch(e){error.textContent=e.message;button.disabled=false;button.textContent='ورود';}
   });
 }
 async function start(){
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('PWA service worker registration failed:',error));
+  }
+  initSyncUI(db);
   try{
     const response=await fetch(API+'?action=auth.status',{credentials:'same-origin',cache:'no-store'});
     const result=await response.json();
     if(!response.ok||!result.ok)throw new Error(result.error||'سرور آماده نیست');
-    if(result.authenticated)await init();else showLogin();
+    if(result.authenticated){
+      await db.setLocalSession(true);
+      await init();
+    }else{
+      await db.logoutLocal();
+      showLogin();
+    }
   }catch(e){
+    if(await db.hasLocalSession()){
+      try{await init();return;}catch(localError){console.error('Offline startup failed:',localError);}
+    }
     const app=document.getElementById('app');
-    app.innerHTML=`<main class="min-h-screen flex items-center justify-center p-6 text-center"><div><h2 class="text-lg font-bold mb-2">اتصال به سرور برقرار نشد</h2><p class="text-sm text-fg-muted">${e.message}</p><button onclick="location.reload()" class="mt-4 h-11 px-5 rounded-xl bg-brand text-white">تلاش مجدد</button></div></main>`;
+    app.innerHTML=`<main class="min-h-screen flex items-center justify-center p-6 text-center"><div><h2 class="text-lg font-bold mb-2">اتصال به سرور برقرار نشد</h2><p class="text-sm text-fg-muted">برای اولین ورود، اتصال اینترنت لازم است. پس از ورود موفق، می‌توانید بدون اینترنت نیز از برنامه استفاده کنید.</p><button onclick="location.reload()" class="mt-4 h-11 px-5 rounded-xl bg-brand text-white">تلاش مجدد</button></div></main>`;
   }
 }
-window.addEventListener('pfm:unauthorized',()=>{initialized=false;showLogin('نشست شما پایان یافته است؛ دوباره وارد شوید.');});
+window.addEventListener('pfm:unauthorized',()=>{initialized=false;showLogin('نشست سرور پایان یافته است؛ برای همگام‌سازی دوباره وارد شوید. اطلاعات ذخیره‌شده روی این دستگاه حفظ شده‌اند.');});
+window.addEventListener('pfm:conflict-resolved',()=>{state.hydrate().catch(error=>console.error('State refresh after conflict failed:',error));});
 window.addEventListener('pfm:storage-error',event=>console.error('Settings were not saved on server:',event.detail));
 async function init(){
   if(initialized)return;initialized=true;
   try{
     await state.hydrate();
+    db.syncNow();
     const routes=[
       ['/dashboard',renderDashboardPage],['/projects',renderProjectsPage],['/project/:id',renderProjectDetailPage],
       ['/activity',renderActivityPage],['/activity/add',renderAddActivityPage],['/reports',renderReportsPageLazy],
