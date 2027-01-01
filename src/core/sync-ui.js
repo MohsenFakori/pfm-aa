@@ -19,7 +19,7 @@ const fieldLabels = {
   color:'رنگ', avatarColor:'رنگ نمایه', shares:'سهم شرکا',
   partnerShares:'سهم شرکا', shareDistribution:'تقسیم سهم هزینه',
   percent:'درصد', value:'مقدار', quantity:'تعداد', unit:'واحد',
-  category:'دسته‌بندی', type:'نوع', createdAt:'زمان ثبت', deletedAt:'وضعیت حذف'
+  category:'دسته‌بندی', type:'نوع', createdAt:'زمان ثبت', deletedAt:'وضعیت رکورد'
 };
 
 const relationCollections = {
@@ -59,7 +59,7 @@ function displayValue(key, value, related) {
     const found = collection.find(item => item.id === value);
     return found?.name || found?.title || 'مورد حذف‌شده یا نامشخص';
   }
-  if (key === 'status') return statusLabels[value] || String(value);
+  if (key === 'status') return statusLabels[value] || String(value);\n  if (key === 'deletedAt') return value ? 'حذف‌شده' : 'فعال';
   if (key === 'purpose') return purposeLabels[value] || String(value);
   if (key === 'amountUndetermined') return value ? 'نامشخص' : 'مبلغ مشخص';
   if (key === 'pinned') return value ? 'بله' : 'خیر';
