@@ -1,15 +1,15 @@
-name: Quality checks
+name: Quality and shared-host package
 
 on:
   push:
     branches:
-      - feature/multi-user-auth-foundation
+      - feature/shared-host-deployment
   pull_request:
     branches:
       - main
 
 jobs:
-  test-and-build:
+  test-build-package:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -25,3 +25,29 @@ jobs:
         run: npm test
       - name: Build production bundle
         run: npm run build
+      - name: Assemble cPanel deployment ZIP
+        run: |
+          mkdir -p deployment
+          cp -a dist/. deployment/
+          cp -a server deployment/server
+          cp README.md deployment/README-HOSTING.md
+          cat > deployment/.htaccess <<'HTACCESS'
+          Options -Indexes
+          <IfModule mod_headers.c>
+            Header always set X-Content-Type-Options "nosniff"
+            Header always set Referrer-Policy "strict-origin-when-cross-origin"
+            Header always set X-Frame-Options "DENY"
+          </IfModule>
+          <FilesMatch "^(\.env|\.git|composer\.(json|lock))$">
+            Require all denied
+          </FilesMatch>
+          HTACCESS
+          cd deployment
+          zip -qr ../pfm-aa-shared-host.zip .
+      - name: Upload deployment ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: pfm-aa-shared-host
+          path: pfm-aa-shared-host.zip
+          if-no-files-found: error
+          retention-days: 14
