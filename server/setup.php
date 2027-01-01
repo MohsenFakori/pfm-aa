@@ -22,13 +22,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
             $schema = file_get_contents(__DIR__ . '/schema.sql');
-            $pdo->exec($schema);
+            foreach (array_filter(array_map('trim', explode(';', $schema))) as $statement) {
+                $pdo->exec($statement);
+            }
             $config = [
                 'db' => ['host'=>$host, 'name'=>$name, 'user'=>$user, 'pass'=>$pass, 'charset'=>'utf8mb4'],
                 'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                 'session_name' => 'PFMSESSID',
             ];
-            $php = "<?php\ndeclare(strict_types=1);\nreturn " . var_export($config, true) . ";\n";
+            $php = "<?php
+declare(strict_types=1);
+return " . var_export($config, true) . ";
+";
             if (file_put_contents($configPath, $php, LOCK_EX) === false) throw new RuntimeException('Cannot write config.local.php');
             @chmod($configPath, 0600);
             $message = 'نصب با موفقیت انجام شد. اکنون فایل setup.php را از هاست حذف کنید و صفحه برنامه را باز کنید.';
