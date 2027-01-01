@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/shared-host-deployment
+      - feature/pwa-offline-sync
   pull_request:
     branches:
       - main
