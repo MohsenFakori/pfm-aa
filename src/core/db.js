@@ -264,4 +264,4 @@ export async function transaction() {
   throw new Error('Raw IndexedDB transactions are not available. Use repository methods.');
 }
 
-window.addEventListener('online', () => { syncNow(); });
+if (typeof window !== 'undefined') window.addEventListener('online', () => { syncNow(); });
