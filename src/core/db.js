@@ -10,6 +10,7 @@ const STORES = {
 let syncing = false;
 let syncPromise = null;
 let resyncRequested = false;
+let batching = false;
 const storeNames = Object.keys(STORES);
 
 class ApiError extends Error {
@@ -221,7 +222,7 @@ export const db = {
     const previous = await offlineStore.get(storeName, record.id);
     await offlineStore.put(storeName, record);
     await offlineStore.enqueue(storeName, record, previous?.updatedAt ?? null, previous);
-    syncNow();
+    if (!batching) syncNow();
     return record;
   },
   async update(storeName, record) {
@@ -258,20 +259,31 @@ export const db = {
     const tombstone = { id, _syncDeleted:true, updatedAt:new Date().toISOString() };
     await offlineStore.put(storeName, tombstone);
     await offlineStore.enqueue(storeName, tombstone, previous.updatedAt ?? null, previous);
-    syncNow();
+    if (!batching) syncNow();
     return true;
   },
   async clearAll() {
-    for (const storeName of storeNames) {
-      const records = await offlineStore.getAll(storeName);
-      for (const record of records) await this.hardDelete(storeName, record.id);
+    batching = true;
+    try {
+      for (const storeName of storeNames) {
+        const records = await offlineStore.getAll(storeName);
+        for (const record of records) await this.hardDelete(storeName, record.id);
+      }
+    } finally {
+      batching = false;
     }
     await syncNow();
   },
   async bulkInsert(storeName, records) {
     if (!STORES[storeName]) throw new Error('Unknown data collection');
     if (!Array.isArray(records)) throw new Error('Records must be an array');
-    for (const record of records) await this.create(storeName, record);
+    batching = true;
+    try {
+      for (const record of records) await this.create(storeName, record);
+    } finally {
+      batching = false;
+    }
+    await syncNow();
     return records;
   },
   syncNow,
