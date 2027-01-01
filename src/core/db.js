@@ -85,13 +85,13 @@ async function syncNow() {
           if (item.record?._syncDeleted) {
             await request('data.delete', {
               method: 'POST',
-              body: { store: item.store, id: item.record.id, expectedUpdatedAt: item.baseUpdatedAt }
+              body: { store: item.store, id: item.record.id, expectedUpdatedAt: item.baseUpdatedAt, expectedRecord:item.baseRecord }
             });
             await offlineStore.remove(item.store, item.record.id);
           } else {
             const result = await request('data.save', {
               method: 'POST',
-              body: { store: item.store, record: item.record, expectedUpdatedAt: item.baseUpdatedAt }
+              body: { store: item.store, record: item.record, expectedUpdatedAt: item.baseUpdatedAt, expectedRecord:item.baseRecord }
             });
             if (result.item) await offlineStore.put(item.store, result.item);
           }
@@ -152,12 +152,12 @@ async function resolveConflict(conflict, choice) {
     await offlineStore.dequeue(store, id);
   } else if (choice === 'local') {
     if (local?._syncDeleted) {
-      await request('data.delete', { method:'POST', body:{ store, id, expectedUpdatedAt: current?.updatedAt ?? null } });
+      await request('data.delete', { method:'POST', body:{ store, id, expectedUpdatedAt: current?.updatedAt ?? null, expectedRecord:current } });
       await offlineStore.remove(store, id);
     } else {
       const result = await request('data.save', {
         method:'POST',
-        body:{ store, record:local, expectedUpdatedAt:current?.updatedAt ?? null }
+        body:{ store, record:local, expectedUpdatedAt:current?.updatedAt ?? null, expectedRecord:current }
       });
       await offlineStore.put(store, result.item || local);
     }
@@ -166,12 +166,12 @@ async function resolveConflict(conflict, choice) {
     if (base) {
       const result = await request('data.save', {
         method:'POST',
-        body:{ store, record:base, expectedUpdatedAt:current?.updatedAt ?? null }
+        body:{ store, record:base, expectedUpdatedAt:current?.updatedAt ?? null, expectedRecord:current }
       });
       await offlineStore.put(store, result.item || base);
     } else {
       if (current) await request('data.delete', {
-        method:'POST', body:{ store, id, expectedUpdatedAt:current.updatedAt }
+        method:'POST', body:{ store, id, expectedUpdatedAt:current.updatedAt, expectedRecord:current }
       });
       await offlineStore.remove(store, id);
     }
