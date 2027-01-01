@@ -74,7 +74,7 @@ export const offlineStore = {
     return run('queue', 'readwrite', s => s.put({
       key, store, record, baseUpdatedAt: previous ? previous.baseUpdatedAt : (baseUpdatedAt ?? null),
       baseRecord: previous ? previous.baseRecord : (baseRecord ?? null),
-      conflict: previous?.conflict || null,
+      conflict: null,
       queueVersion: (previous?.queueVersion || 0) + 1,
       queuedAt: previous?.queuedAt || Date.now()
     }));
