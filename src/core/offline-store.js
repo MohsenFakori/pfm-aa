@@ -68,16 +68,25 @@ export const offlineStore = {
   async markSnapshot(store) {
     return run('meta', 'readwrite', s => s.put({ key: `snapshot:${store}`, value: true, at: Date.now() }));
   },
-  async enqueue(store, record, baseUpdatedAt) {
+  async enqueue(store, record, baseUpdatedAt, baseRecord = null) {
     const key = recordKey(store, record.id);
     const previous = await run('queue', 'readonly', s => s.get(key));
     return run('queue', 'readwrite', s => s.put({
       key, store, record, baseUpdatedAt: previous ? previous.baseUpdatedAt : (baseUpdatedAt ?? null),
+      baseRecord: previous ? previous.baseRecord : (baseRecord ?? null),
+      conflict: previous?.conflict || null,
       queuedAt: previous?.queuedAt || Date.now()
     }));
   },
   async queue() {
     return (await run('queue', 'readonly', s => s.getAll())) || [];
+  },
+  async setConflict(store, id, conflict) {
+    const key = recordKey(store, id);
+    const row = await run('queue', 'readonly', s => s.get(key));
+    if (!row) return;
+    row.conflict = conflict;
+    return run('queue', 'readwrite', s => s.put(row));
   },
   async dequeue(store, id) {
     return run('queue', 'readwrite', s => s.delete(recordKey(store, id)));
