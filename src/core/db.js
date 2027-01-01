@@ -80,7 +80,11 @@ async function syncNow() {
     try {
       const queued = await offlineStore.queue();
       for (const item of queued) {
-        if (item.conflict) { conflicts++; continue; }
+        if (item.conflict) {
+          conflicts++;
+          window.dispatchEvent(new CustomEvent('pfm:sync-conflict', { detail:item.conflict }));
+          continue;
+        }
         try {
           if (item.record?._syncDeleted) {
             await request('data.delete', {
