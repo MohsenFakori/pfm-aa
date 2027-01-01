@@ -140,6 +140,7 @@ try {
                 $row = $check->fetch();
                 $current = $row ? json_decode($row['payload'], true) : null;
                 $expected = $data['expectedUpdatedAt'];
+                $expectedRecord = $data['expectedRecord'] ?? null;
                 $currentStamp = is_array($current) ? ($current['updatedAt'] ?? null) : null;
 
                 // A retry after a lost network response is idempotent.
@@ -147,7 +148,7 @@ try {
                     $db->commit();
                     respond(['ok' => true, 'item' => $record, 'idempotent' => true]);
                 }
-                if (($expected === null && $row) || ($expected !== null && (!$row || (string)$currentStamp !== (string)$expected))) {
+                if (($expected === null && $row) || ($expected !== null && (!$row || (string)$currentStamp !== (string)$expected || (is_array($expectedRecord) && $current != $expectedRecord)))) {
                     $db->rollBack();
                     respond(['ok' => false, 'conflict' => true, 'current' => $current], 409);
                 }
@@ -177,7 +178,8 @@ try {
                 $row = $check->fetch();
                 $current = $row ? json_decode($row['payload'], true) : null;
                 $stamp = is_array($current) ? ($current['updatedAt'] ?? null) : null;
-                if ($row && (string)$stamp !== (string)$data['expectedUpdatedAt']) {
+                $expectedRecord = $data['expectedRecord'] ?? null;
+                if (($data['expectedUpdatedAt'] === null && $row) || ($data['expectedUpdatedAt'] !== null && (!$row || (string)$stamp !== (string)$data['expectedUpdatedAt'] || (is_array($expectedRecord) && $current != $expectedRecord)))) {
                     $db->rollBack();
                     respond(['ok' => false, 'conflict' => true, 'current' => $current], 409);
                 }
