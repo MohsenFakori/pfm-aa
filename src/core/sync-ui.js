@@ -8,7 +8,7 @@ const labels = {
 };
 
 function safe(value) {
-  return JSON.stringify(value, null, 2) || '—';
+  return (JSON.stringify(value, null, 2) || '—').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 export function initSyncUI(db) {
