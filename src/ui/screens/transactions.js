@@ -939,7 +939,7 @@ function deleteReceipt(id) {
       // Soft-delete: فقط receipt را soft-delete می‌کنیم (allocations حفظ می‌شوند تا در صورت undo قابل بازیابی باشند)
       const updated = await repo.receipts.update(id, { deletedAt: new Date().toISOString() });
       state.updateEntity('receipts', updated);
-      afterChange();
+      renderTransactionsPage();
 
       showToast('حذف شد', 'success', {
         duration: 5000,
