@@ -75,6 +75,7 @@ export const offlineStore = {
       key, store, record, baseUpdatedAt: previous ? previous.baseUpdatedAt : (baseUpdatedAt ?? null),
       baseRecord: previous ? previous.baseRecord : (baseRecord ?? null),
       conflict: previous?.conflict || null,
+      queueVersion: (previous?.queueVersion || 0) + 1,
       queuedAt: previous?.queuedAt || Date.now()
     }));
   },
@@ -88,8 +89,24 @@ export const offlineStore = {
     row.conflict = conflict;
     return run('queue', 'readwrite', s => s.put(row));
   },
-  async dequeue(store, id) {
-    return run('queue', 'readwrite', s => s.delete(recordKey(store, id)));
+  async getQueueItem(store, id) {
+    return run('queue', 'readonly', s => s.get(recordKey(store, id)));
+  },
+  async rebaseQueue(store, id, baseRecord) {
+    const key = recordKey(store, id);
+    const row = await run('queue', 'readonly', s => s.get(key));
+    if (!row) return;
+    row.baseRecord = baseRecord || null;
+    row.baseUpdatedAt = baseRecord?.updatedAt ?? null;
+    row.conflict = null;
+    return run('queue', 'readwrite', s => s.put(row));
+  },
+  async dequeue(store, id, expectedVersion = null) {
+    const key = recordKey(store, id);
+    const row = await run('queue', 'readonly', s => s.get(key));
+    if (!row || (expectedVersion !== null && row.queueVersion !== expectedVersion)) return false;
+    await run('queue', 'readwrite', s => s.delete(key));
+    return true;
   },
   async getMeta(key) {
     const row = await run('meta', 'readonly', s => s.get(key));
