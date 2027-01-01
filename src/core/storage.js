@@ -73,6 +73,16 @@ function persist(key,value) {
 
 export const storage = {
   async loadRemote() {
+    const pendingLocal=await offlineStore.getMeta('settingsPending');
+    const cachedLocal=await offlineStore.getMeta('settingsCache');
+    if(pendingLocal && cachedLocal) {
+      applySnapshot(cachedLocal);
+      if(navigator.onLine) {
+        try { await flushPendingSettings(); }
+        catch(error) { console.warn('Pending settings remain queued:',error.message); }
+      }
+      return cache;
+    }
     try {
       const result=await remote('settings.get');
       const s=result.settings||{};
