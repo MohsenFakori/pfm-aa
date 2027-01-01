@@ -1,204 +1,70 @@
-// src/core/db.js
-// لایه IndexedDB — فاز 1 PRD
-
-const DB_NAME_BASE = 'pfm_db';
-const DB_VERSION = 1;
-
-// تعریف تمام storeها طبق PRD فاز 1
+// Server-backed data layer. The public repository API is intentionally preserved.
+const API = '/server/api.php';
 const STORES = {
-  employers:          { keyPath: 'id', indexes: [['name', { unique: false }], ['createdAt'], ['deletedAt']] },
-  partners:           { keyPath: 'id', indexes: [['name'], ['createdAt'], ['deletedAt']] },
-  projects:           { keyPath: 'id', indexes: [['employerId'], ['status'], ['createdAt'], ['startDate'], ['endDate'], ['deletedAt']] },
-  projectShares:      { keyPath: 'id', indexes: [['projectId'], ['partnerId']] },
-  receipts:           { keyPath: 'id', indexes: [['employerId'], ['date'], ['createdAt'], ['deletedAt']] },
-  receiptAllocations: { keyPath: 'id', indexes: [['receiptId'], ['projectId']] },
-  employerCredits:    { keyPath: 'id', indexes: [['employerId']] },
-  expenses:           { keyPath: 'id', indexes: [['projectId'], ['paidByPartnerId'], ['date'], ['deletedAt']] },
-  partnerTransfers:   { keyPath: 'id', indexes: [['fromPartnerId'], ['toPartnerId'], ['date'], ['deletedAt']] },
-  dailyActivities:    { keyPath: 'id', indexes: [['date'], ['projectId'], ['partnerId']] },
-  equipment:          { keyPath: 'id', indexes: [['ownerPartnerId'], ['purchaseDate'], ['deletedAt']] },
-  tags:               { keyPath: 'id', indexes: [['name', { unique: true }]] }
+  employers:{keyPath:'id'}, partners:{keyPath:'id'}, projects:{keyPath:'id'},
+  projectShares:{keyPath:'id'}, receipts:{keyPath:'id'}, receiptAllocations:{keyPath:'id'},
+  employerCredits:{keyPath:'id'}, expenses:{keyPath:'id'}, partnerTransfers:{keyPath:'id'},
+  dailyActivities:{keyPath:'id'}, equipment:{keyPath:'id'}, tags:{keyPath:'id'}
 };
-
-let dbInstance = null;
-
-export function openDB() {
-  return new Promise((resolve, reject) => {
-    if (dbInstance) {
-      resolve(dbInstance);
-      return;
-    }
-
-    const req = indexedDB.open(DB_NAME_BASE, DB_VERSION);
-
-    req.onupgradeneeded = (event) => {
-      const db = event.target.result;
-
-      // اگر در آینده schema تغییر کرد، migrationها اینجا اضافه شوند
-      if (event.oldVersion < 1) {
-        // ایجاد همه storeها در نسخه اول
-        for (const [storeName, config] of Object.entries(STORES)) {
-          if (!db.objectStoreNames.contains(storeName)) {
-            const store = db.createObjectStore(storeName, { keyPath: config.keyPath });
-            for (const idx of config.indexes) {
-              const idxName = Array.isArray(idx) ? idx[0] : idx;
-              const idxOpts = Array.isArray(idx) ? idx[1] : {};
-              store.createIndex(idxName, idxName, idxOpts);
-            }
-          }
-        }
-      }
-    };
-
-    req.onsuccess = (event) => {
-      dbInstance = event.target.result;
-      resolve(dbInstance);
-    };
-
-    req.onerror = (event) => {
-      console.error('DB open error:', event.target.error);
-      reject(event.target.error);
-    };
+async function request(action, options = {}) {
+  const response = await fetch(`${API}?action=${encodeURIComponent(action)}${options.query || ''}`, {
+    method: options.method || 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: options.body === undefined ? { 'Accept':'application/json' } : { 'Accept':'application/json', 'Content-Type':'application/json' },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
   });
+  let result;
+  try { result = await response.json(); } catch { throw new Error('پاسخ نامعتبر از سرور دریافت شد'); }
+  if (!response.ok || result.ok !== true) {
+    if (response.status === 401) window.dispatchEvent(new CustomEvent('pfm:unauthorized'));
+    throw new Error(result.error || 'خطا در ارتباط با سرور');
+  }
+  return result;
 }
-
-// اجرای تراکنش عمومی
-export async function transaction(storeNames, mode, callback) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeNames, mode);
-    const stores = {};
-    if (Array.isArray(storeNames)) {
-      storeNames.forEach(name => {
-        stores[name] = tx.objectStore(name);
-      });
-    } else {
-      stores[storeNames] = tx.objectStore(storeNames);
-    }
-
-    let result;
-    let callbackError = null;
-
-    const abortWithError = (error) => {
-      callbackError = error;
-      try {
-        tx.abort();
-      } catch {
-        // اگر تراکنش قبلاً خاتمه یافته باشد، خطای اصلی را نگه می‌داریم.
-      }
-    };
-
-    try {
-      Promise.resolve(callback(stores))
-        .then(value => {
-          result = value;
-        })
-        .catch(abortWithError);
-    } catch (error) {
-      abortWithError(error);
-    }
-
-    tx.oncomplete = () => {
-      if (callbackError) reject(callbackError);
-      else resolve(result);
-    };
-    tx.onerror = () => reject(callbackError || tx.error || new Error('Transaction failed'));
-    tx.onabort = () => reject(callbackError || tx.error || new Error('Transaction aborted'));
-  });
-}
-
-// عملیات CRUD عمومی روی یک store
 export const db = {
   stores: STORES,
-
   async create(storeName, record) {
-    return transaction(storeName, 'readwrite', (stores) => {
-      return new Promise((resolve, reject) => {
-        const req = stores[storeName].add(record);
-        req.onsuccess = () => resolve(record);
-        req.onerror = () => reject(req.error);
-      });
-    });
+    await request('data.save',{method:'POST',body:{store:storeName,record}});
+    return record;
   },
-
   async update(storeName, record) {
-    return transaction(storeName, 'readwrite', (stores) => {
-      return new Promise((resolve, reject) => {
-        const req = stores[storeName].put(record);
-        req.onsuccess = () => resolve(record);
-        req.onerror = () => reject(req.error);
-      });
-    });
+    await request('data.save',{method:'POST',body:{store:storeName,record}});
+    return record;
   },
-
-  async getById(storeName, id) {
-    return transaction(storeName, 'readonly', (stores) => {
-      return new Promise((resolve, reject) => {
-        const req = stores[storeName].get(id);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
-      });
-    });
+  async getById(storeName,id) {
+    const r=await request('data.get',{query:`&store=${encodeURIComponent(storeName)}&id=${encodeURIComponent(id)}`});
+    return r.item || null;
   },
-
-  async getAll(storeName, { includeDeleted = false } = {}) {
-    return transaction(storeName, 'readonly', (stores) => {
-      return new Promise((resolve, reject) => {
-        const req = stores[storeName].getAll();
-        req.onsuccess = () => {
-          const results = req.result || [];
-          resolve(includeDeleted ? results : results.filter(r => !r.deletedAt));
-        };
-        req.onerror = () => reject(req.error);
-      });
-    });
+  async getAll(storeName,{includeDeleted=false}={}) {
+    if (!STORES[storeName]) throw new Error('Unknown data collection');
+    const r=await request('data.list',{query:`&store=${encodeURIComponent(storeName)}`});
+    return includeDeleted ? r.items : r.items.filter(x=>!x.deletedAt);
   },
-
-  async query(storeName, predicate, { includeDeleted = false } = {}) {
-    const all = await this.getAll(storeName, { includeDeleted });
-    return all.filter(predicate);
+  async query(storeName,predicate,{includeDeleted=false}={}) {
+    return (await this.getAll(storeName,{includeDeleted})).filter(predicate);
   },
-
-  async softDelete(storeName, id) {
-    const record = await this.getById(storeName, id, true);
-    if (!record) throw new Error('Record not found: ' + id);
-    record.deletedAt = new Date().toISOString();
-    record.updatedAt = new Date().toISOString();
-    return this.update(storeName, record);
+  async softDelete(storeName,id) {
+    const record=await this.getById(storeName,id);
+    if(!record) throw new Error('Record not found: '+id);
+    const timestamp=new Date().toISOString();
+    return this.update(storeName,{...record,deletedAt:timestamp,updatedAt:timestamp});
   },
-
-  async hardDelete(storeName, id) {
-    return transaction(storeName, 'readwrite', (stores) => {
-      return new Promise((resolve, reject) => {
-        const req = stores[storeName].delete(id);
-        req.onsuccess = () => resolve(true);
-        req.onerror = () => reject(req.error);
-      });
-    });
+  async hardDelete(storeName,id) {
+    await request('data.delete',{method:'POST',body:{store:storeName,id}});
+    return true;
   },
-
   async clearAll() {
-    const storeNames = Object.keys(STORES);
-    return transaction(storeNames, 'readwrite', (stores) => {
-      return Promise.all(storeNames.map(name => {
-        return new Promise((resolve, reject) => {
-          const req = stores[name].clear();
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-        });
-      }));
-    });
+    await request('data.clear',{method:'POST',body:{store:'*'}});
   },
-
-  async bulkInsert(storeName, records) {
-    return transaction(storeName, 'readwrite', (stores) => {
-      return Promise.all(records.map(record => {
-        return new Promise((resolve, reject) => {
-          const req = stores[storeName].put(record);
-          req.onsuccess = () => resolve(record);
-          req.onerror = () => reject(req.error);
-        });
-      }));
-    });
+  async bulkInsert(storeName,records) {
+    if (!STORES[storeName]) throw new Error('Unknown data collection');
+    if (!Array.isArray(records)) throw new Error('Records must be an array');
+    if(records.length) await request('data.bulk',{method:'POST',body:{store:storeName,records}});
+    return records;
   }
 };
+export async function openDB() { return db; }
+export async function transaction() {
+  throw new Error('Raw IndexedDB transactions are not available in server mode. Use repository methods.');
+}

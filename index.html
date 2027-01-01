@@ -7,8 +7,6 @@
     <meta name="description" content="نرم‌افزار مدیریت مالی پروژه‌های شخصی" />
     <title>مدیریت مالی پروژه‌ها</title>
 
-    <!-- PWA -->
-    <link rel="manifest" href="/manifest.json" />
     <meta name="mobile-web-app-capable" content="yes" />
 
     <!-- iOS -->
@@ -22,9 +20,11 @@
     <!-- Self-hosted Vazirmatn font (no CDN — Iran profile) -->
     <link rel="stylesheet" href="/fonts/vazirmatn.css" />
 
-    <!-- PWA styles and scripts -->
-    <link rel="stylesheet" href="/css/pwa.css" />
-    <script src="/js/pwa.js" defer></script>
+    <script>
+      // Remove the legacy offline worker and its caches: the hosted app uses server storage.
+      if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then(items => items.forEach(item => item.unregister()));
+      if ("caches" in window) caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("pfm-")).map(key => caches.delete(key))));
+    </script>
   </head>
   <body class="bg-ink text-fg font-sans antialiased">
     <div id="app"></div>

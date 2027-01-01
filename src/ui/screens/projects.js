@@ -3,6 +3,7 @@
 
 import { repo } from '../../core/repository.js';
 import { state } from '../../core/state.js';
+import { storage } from '../../core/storage.js';
 import { navigate } from '../../core/router.js';
 import { showToast } from '../components/toast.js';
 import { openSheet, closeSheet, confirmDialog } from '../components/sheet.js';
@@ -268,24 +269,12 @@ function renderFab() {
 }
 
 // =========== PROJECT TEMPLATES ===========
-const TEMPLATES_KEY = 'pfm:templates';
-
 function getTemplates() {
-  try {
-    const raw = localStorage.getItem(TEMPLATES_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    console.error('Failed to load templates:', e);
-    return [];
-  }
+  return storage.getTemplates();
 }
 
 function saveTemplatesList(list) {
-  try {
-    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list));
-  } catch (e) {
-    console.error('Failed to save templates:', e);
-  }
+  storage.saveTemplates(list);
 }
 
 function openTemplatePicker() {

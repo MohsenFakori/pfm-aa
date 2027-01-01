@@ -1,160 +1,82 @@
 // src/main.js
-// نقطه ورود اپلیکیشن — فاز 0/2 PRD
-
 import './styles/main.css';
 import { createIcons } from 'lucide';
 import { getIcons } from './ui/components/icons.js';
-
-// Make lucide available globally for inline usage
-if (typeof window !== 'undefined') {
-  const icons = getIcons();
-  const renderIcons = () => createIcons({ icons });
-  window.lucide = { createIcons: renderIcons, icons };
+if(typeof window!=='undefined'){
+  const icons=getIcons();const renderIcons=()=>createIcons({icons});
+  window.lucide={createIcons:renderIcons,icons};
 }
-
-import { state } from './core/state.js';
-import { initRouter, registerRoute, navigate } from './core/router.js';
-import { renderShell, refreshHeader } from './ui/components/shell.js';
+import {state} from './core/state.js';
+import {initRouter,registerRoute,navigate} from './core/router.js';
+import {renderShell,refreshHeader} from './ui/components/shell.js';
 import './ui/components/toast.js';
 import './ui/components/sheet.js';
+import {renderDashboardPage} from './ui/screens/dashboard.js';
+import {renderProjectsPage,renderProjectDetailPage} from './ui/screens/projects.js';
+import {renderActivityPage,renderAddActivityPage} from './ui/screens/activity.js';
+import {renderEmployersPage} from './ui/screens/employers.js';
+import {renderPartnersPage} from './ui/screens/partners.js';
+import {renderTransactionsPage,renderAddTransactionPage} from './ui/screens/transactions.js';
+import {renderAddExpensePage,renderAddTransferPage} from './ui/screens/expenses.js';
+import {renderOnboardingPage} from './ui/screens/onboarding.js';
 
-// Import all page renderers (static imports for frequently-used screens)
-import { renderDashboardPage } from './ui/screens/dashboard.js';
-import { renderProjectsPage, renderProjectDetailPage } from './ui/screens/projects.js';
-import { renderActivityPage, renderAddActivityPage } from './ui/screens/activity.js';
-import { renderEmployersPage } from './ui/screens/employers.js';
-import { renderPartnersPage } from './ui/screens/partners.js';
-import { renderTransactionsPage, renderAddTransactionPage } from './ui/screens/transactions.js';
-import { renderAddExpensePage, renderAddTransferPage } from './ui/screens/expenses.js';
-import { renderOnboardingPage } from './ui/screens/onboarding.js';
-import { renderProfilePage } from './ui/screens/profile.js';
+async function renderReportsPageLazy(params){const {renderReportsPage}=await import('./ui/screens/reports.js');renderReportsPage(params);}
+async function renderBackupPageLazy(params){const {renderBackupPage}=await import('./ui/screens/backup.js');renderBackupPage(params);}
+async function renderSettingsPageLazy(params){const {renderSettingsPage}=await import('./ui/screens/backup.js');renderSettingsPage(params);}
+async function renderEquipmentPageLazy(params){const {renderEquipmentPage}=await import('./ui/screens/equipment.js');renderEquipmentPage(params);}
 
-// Less-used screens are loaded lazily via dynamic import (code-splitting)
-// - reports.js
-// - backup.js (settings + backup)
-// - equipment.js
-async function renderReportsPageLazy(params) {
-  const { renderReportsPage } = await import('./ui/screens/reports.js');
-  renderReportsPage(params);
+let initialized=false;
+const API='/server/api.php';
+function showLogin(message=''){
+  const app=document.getElementById('app');
+  app.innerHTML=`<main class="min-h-screen flex items-center justify-center p-5"><form id="pfm-login" class="w-full max-w-sm rounded-2xl border border-line bg-ink-soft p-6 shadow-2xl"><div class="text-center mb-6"><div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white"><i data-lucide="lock-keyhole" class="h-7 w-7"></i></div><h1 class="text-xl font-bold">مدیریت مالی پروژه‌ها</h1><p class="mt-2 text-sm text-fg-muted">برای ورود، رمز عبور را وارد کنید</p></div><label for="pfm-password" class="mb-2 block text-sm">رمز عبور</label><input id="pfm-password" type="password" autocomplete="current-password" required class="h-12 w-full rounded-xl border border-line bg-ink px-4 text-sm outline-none focus:border-brand" placeholder="رمز عبور"><p id="pfm-login-error" class="mt-3 min-h-5 text-xs text-danger">${message}</p><button class="mt-2 h-11 w-full rounded-xl bg-brand text-white font-semibold" type="submit">ورود</button></form></main>`;
+  if(window.lucide)window.lucide.createIcons();
+  document.getElementById('pfm-login').addEventListener('submit',async event=>{
+    event.preventDefault();const button=event.currentTarget.querySelector('button');const error=document.getElementById('pfm-login-error');
+    button.disabled=true;button.textContent='در حال بررسی…';error.textContent='';
+    try{
+      const response=await fetch(API+'?action=auth.login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('pfm-password').value})});
+      const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'ورود ناموفق بود');
+      await init();
+    }catch(e){error.textContent=e.message;button.disabled=false;button.textContent='ورود';}
+  });
 }
-async function renderBackupPageLazy(params) {
-  const { renderBackupPage } = await import('./ui/screens/backup.js');
-  renderBackupPage(params);
-}
-async function renderSettingsPageLazy(params) {
-  const { renderSettingsPage } = await import('./ui/screens/backup.js');
-  renderSettingsPage(params);
-}
-async function renderEquipmentPageLazy(params) {
-  const { renderEquipmentPage } = await import('./ui/screens/equipment.js');
-  renderEquipmentPage(params);
-}
-
-let initialized = false;
-
-async function init() {
-  if (initialized) return;
-  initialized = true;
-
-  try {
-    // Load the single local workspace and its existing data.
-    await state.hydrate();
-
-    // Register routes
-    registerRoute('/dashboard', renderDashboardPage);
-    registerRoute('/projects', renderProjectsPage);
-    registerRoute('/project/:id', renderProjectDetailPage);
-    registerRoute('/activity', renderActivityPage);
-    registerRoute('/activity/add', renderAddActivityPage);
-    registerRoute('/reports', renderReportsPageLazy);
-    registerRoute('/employers', renderEmployersPage);
-    registerRoute('/partners', renderPartnersPage);
-    registerRoute('/equipment', renderEquipmentPageLazy);
-    registerRoute('/transactions', renderTransactionsPage);
-    registerRoute('/transaction/add', renderAddTransactionPage);
-    registerRoute('/expense/add', renderAddExpensePage);
-    registerRoute('/transfer/add', renderAddTransferPage);
-    registerRoute('/backup', renderBackupPageLazy);
-    registerRoute('/settings', renderSettingsPageLazy);
-    registerRoute('/profile', renderProfilePage);
-    registerRoute('/onboarding', renderOnboardingPage);
-
-    // Wrap each route to render shell first then page
-    for (const [path, handler] of routesIterator()) {
-      registerRoute(path, (params) => {
-        const settings = state.data.settings || {};
-        // If onboarding has not been completed, guide the user through it once.
-        if (!settings.onboardingCompleted && path !== '/onboarding') {
-          navigate('/onboarding');
-          return;
-        }
-        // If route is onboarding → render without shell
-        if (path === '/onboarding') {
-          renderOnboardingPage();
-          return;
-        }
-        // Otherwise: render shell then page
-        renderShell();
-        handler(params);
-        refreshHeader();
-        if (window.lucide) window.lucide.createIcons();
-      });
-    }
-
-    // Initialize router (will trigger initial route)
-    initRouter();
-  } catch (e) {
-    console.error('App init failed:', e);
-    // Show error to user
-    const app = document.getElementById('app');
-    if (app) {
-      app.innerHTML = `
-        <div class="min-h-screen flex items-center justify-center p-6 text-center">
-          <div>
-            <div class="w-16 h-16 rounded-2xl bg-danger-soft text-danger flex items-center justify-center mx-auto mb-4">
-              <i data-lucide="alert-triangle" class="w-8 h-8"></i>
-            </div>
-            <h2 class="text-lg font-bold mb-2">خطا در راه‌اندازی اپ</h2>
-            <p class="text-sm text-fg-muted mb-4">${e.message || 'خطای ناشناخته'}</p>
-            <button onclick="location.reload()" class="h-11 px-5 rounded-xl bg-brand text-white text-sm font-medium">
-              تلاش مجدد
-            </button>
-          </div>
-        </div>
-      `;
-      if (window.lucide) window.lucide.createIcons();
-    }
+async function start(){
+  try{
+    const response=await fetch(API+'?action=auth.status',{credentials:'same-origin',cache:'no-store'});
+    const result=await response.json();
+    if(!response.ok||!result.ok)throw new Error(result.error||'سرور آماده نیست');
+    if(result.authenticated)await init();else showLogin();
+  }catch(e){
+    const app=document.getElementById('app');
+    app.innerHTML=`<main class="min-h-screen flex items-center justify-center p-6 text-center"><div><h2 class="text-lg font-bold mb-2">اتصال به سرور برقرار نشد</h2><p class="text-sm text-fg-muted">${e.message}</p><button onclick="location.reload()" class="mt-4 h-11 px-5 rounded-xl bg-brand text-white">تلاش مجدد</button></div></main>`;
   }
 }
-
-// Helper to iterate over registered routes
-function routesIterator() {
-  // We can't directly iterate the routes Map (private to router module)
-  // So we re-list them here
-  return [
-    ['/dashboard', renderDashboardPage],
-    ['/projects', renderProjectsPage],
-    ['/project/:id', renderProjectDetailPage],
-    ['/activity', renderActivityPage],
-    ['/activity/add', renderAddActivityPage],
-    ['/reports', renderReportsPageLazy],
-    ['/employers', renderEmployersPage],
-    ['/partners', renderPartnersPage],
-    ['/equipment', renderEquipmentPageLazy],
-    ['/transactions', renderTransactionsPage],
-    ['/transaction/add', renderAddTransactionPage],
-    ['/expense/add', renderAddExpensePage],
-    ['/transfer/add', renderAddTransferPage],
-    ['/backup', renderBackupPageLazy],
-    ['/settings', renderSettingsPageLazy],
-    ['/profile', renderProfilePage],
-    ['/onboarding', renderOnboardingPage]
-  ];
+window.addEventListener('pfm:unauthorized',()=>{initialized=false;showLogin('نشست شما پایان یافته است؛ دوباره وارد شوید.');});
+window.addEventListener('pfm:storage-error',event=>console.error('Settings were not saved on server:',event.detail));
+async function init(){
+  if(initialized)return;initialized=true;
+  try{
+    await state.hydrate();
+    const routes=[
+      ['/dashboard',renderDashboardPage],['/projects',renderProjectsPage],['/project/:id',renderProjectDetailPage],
+      ['/activity',renderActivityPage],['/activity/add',renderAddActivityPage],['/reports',renderReportsPageLazy],
+      ['/employers',renderEmployersPage],['/partners',renderPartnersPage],['/equipment',renderEquipmentPageLazy],
+      ['/transactions',renderTransactionsPage],['/transaction/add',renderAddTransactionPage],
+      ['/expense/add',renderAddExpensePage],['/transfer/add',renderAddTransferPage],
+      ['/backup',renderBackupPageLazy],['/settings',renderSettingsPageLazy],['/profile',(await import('./ui/screens/profile.js')).renderProfilePage],
+      ['/onboarding',renderOnboardingPage]
+    ];
+    for(const [path,handler] of routes)registerRoute(path,(params)=>{
+      const settings=state.data.settings||{};
+      if(!settings.onboardingCompleted&&path!=='/onboarding'){navigate('/onboarding');return;}
+      if(path==='/onboarding'){renderOnboardingPage();return;}
+      renderShell();handler(params);refreshHeader();if(window.lucide)window.lucide.createIcons();
+    });
+    initRouter();
+  }catch(e){
+    initialized=false;console.error('App init failed:',e);
+    const app=document.getElementById('app');if(app)app.innerHTML=`<div class="min-h-screen flex items-center justify-center p-6 text-center"><div><h2 class="text-lg font-bold mb-2">خطا در راه‌اندازی اپ</h2><p class="text-sm text-fg-muted mb-4">${e.message||'خطای ناشناخته'}</p><button onclick="location.reload()" class="h-11 px-5 rounded-xl bg-brand text-white">تلاش مجدد</button></div></div>`;
+  }
 }
-
-// Wait for DOM ready
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
-} else {
-  init();
-}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
