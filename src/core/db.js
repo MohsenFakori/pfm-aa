@@ -9,6 +9,7 @@ const STORES = {
 };
 let syncing = false;
 let syncPromise = null;
+let resyncRequested = false;
 const storeNames = Object.keys(STORES);
 
 class ApiError extends Error {
@@ -68,7 +69,7 @@ function emitSyncStatus(status, detail = {}) {
 }
 
 async function syncNow() {
-  if (syncPromise) return syncPromise;
+  if (syncPromise) { resyncRequested = true; return syncPromise; }
   syncPromise = (async () => {
     if (!navigator.onLine) {
       emitSyncStatus('offline');
@@ -86,31 +87,44 @@ async function syncNow() {
           continue;
         }
         try {
+          let savedRecord = null;
           if (item.record?._syncDeleted) {
             await request('data.delete', {
               method: 'POST',
               body: { store: item.store, id: item.record.id, expectedUpdatedAt: item.baseUpdatedAt, expectedRecord:item.baseRecord }
             });
-            await offlineStore.remove(item.store, item.record.id);
           } else {
             const result = await request('data.save', {
               method: 'POST',
               body: { store: item.store, record: item.record, expectedUpdatedAt: item.baseUpdatedAt, expectedRecord:item.baseRecord }
             });
-            if (result.item) await offlineStore.put(item.store, result.item);
+            savedRecord = result.item || item.record;
           }
-          await offlineStore.dequeue(item.store, item.record.id);
+          const removed = await offlineStore.dequeue(item.store, item.record.id, item.queueVersion ?? null);
+          if (removed) {
+            if (item.record?._syncDeleted) await offlineStore.remove(item.store, item.record.id);
+            else if (savedRecord) await offlineStore.put(item.store, savedRecord);
+          } else {
+            // A newer edit was queued while this request was in flight. Keep it,
+            // but compare it against the version that was just accepted by the server.
+            await offlineStore.rebaseQueue(item.store, item.record.id, savedRecord);
+          }
           synced++;
         } catch (error) {
           if (error.status === 409 && error.payload?.conflict) {
-            const conflict = {
-              store: item.store, id: item.record.id, local: item.record,
-              current: error.payload.current || null, base: item.baseRecord || null,
-              detectedAt: Date.now()
-            };
-            await offlineStore.setConflict(item.store, item.record.id, conflict);
-            conflicts++;
-            window.dispatchEvent(new CustomEvent('pfm:sync-conflict', { detail: conflict }));
+            const latest = await offlineStore.getQueueItem(item.store, item.record.id);
+            if (latest) {
+              const conflict = {
+                store: item.store, id: item.record.id, local: latest.record,
+                current: error.payload.current || null, base: latest.baseRecord || null,
+                queueVersion:latest.queueVersion, detectedAt: Date.now()
+              };
+              const stored = await offlineStore.setConflict(item.store, item.record.id, conflict, latest.queueVersion);
+              if (stored !== false) {
+                conflicts++;
+                window.dispatchEvent(new CustomEvent('pfm:sync-conflict', { detail: conflict }));
+              }
+            }
           } else if (error.status === 401) {
             emitSyncStatus('auth-required', { pending: queued.length - synced });
             return { synced, conflicts, authRequired: true };
@@ -142,7 +156,10 @@ async function syncNow() {
       return { synced, conflicts, error: error.message };
     } finally {
       syncing = false;
+      const rerun = resyncRequested && navigator.onLine;
+      resyncRequested = false;
       syncPromise = null;
+      if (rerun) queueMicrotask(() => syncNow());
     }
   })();
   return syncPromise;
