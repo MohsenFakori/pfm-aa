@@ -26,11 +26,12 @@ async function remote(action,body) {
   return result;
 }
 function persist(key,value) {
-  // Keep the current UI synchronous; report failed server writes instead of silently losing them.
-  return remote('settings.save',{key,value}).catch(error=>{
+  // Serialize writes to preserve ordering during backup restoration.
+  writeQueue=writeQueue.then(()=>remote('settings.save',{key,value})).catch(error=>{
     console.error('Server settings save failed:',key,error);
     window.dispatchEvent(new CustomEvent('pfm:storage-error',{detail:{key,message:error.message}}));
   });
+  return writeQueue;
 }
 export const storage = {
   async loadRemote() {
