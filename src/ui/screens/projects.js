@@ -2,7 +2,7 @@
 // صفحه پروژه‌ها — فاز 4 PRD
 
 import { repo } from '../../core/repository.js';
-import { state } from '../../core/state.js';
+import { state } from '../../core/state.js';\nimport { storage } from '../../core/storage.js';
 import { navigate } from '../../core/router.js';
 import { showToast } from '../components/toast.js';
 import { openSheet, closeSheet, confirmDialog } from '../components/sheet.js';
