@@ -128,8 +128,40 @@ try {
         $record = $data['record'] ?? null;
         if (!validStore($store) || !is_array($record) || empty($record['id'])) respond(['ok' => false, 'error' => 'Invalid record'], 400);
         $payload = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $stmt = $db->prepare('INSERT INTO pfm_records (store_name, record_id, payload) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = CURRENT_TIMESTAMP');
-        $stmt->execute([$store, (string)$record['id'], $payload]);
+        $id = (string)$record['id'];
+
+        // Optimistic concurrency is enabled for offline-sync clients. Legacy clients
+        // that omit expectedUpdatedAt retain the original save behavior.
+        if (array_key_exists('expectedUpdatedAt', $data)) {
+            $db->beginTransaction();
+            try {
+                $check = $db->prepare('SELECT payload FROM pfm_records WHERE store_name = ? AND record_id = ? FOR UPDATE');
+                $check->execute([$store, $id]);
+                $row = $check->fetch();
+                $current = $row ? json_decode($row['payload'], true) : null;
+                $expected = $data['expectedUpdatedAt'];
+                $currentStamp = is_array($current) ? ($current['updatedAt'] ?? null) : null;
+
+                // A retry after a lost network response is idempotent.
+                if ($row && hash_equals((string)$row['payload'], $payload)) {
+                    $db->commit();
+                    respond(['ok' => true, 'item' => $record, 'idempotent' => true]);
+                }
+                if (($expected === null && $row) || ($expected !== null && (!$row || (string)$currentStamp !== (string)$expected))) {
+                    $db->rollBack();
+                    respond(['ok' => false, 'conflict' => true, 'current' => $current], 409);
+                }
+                $save = $db->prepare('INSERT INTO pfm_records (store_name, record_id, payload) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = CURRENT_TIMESTAMP');
+                $save->execute([$store, $id, $payload]);
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
+            }
+        } else {
+            $stmt = $db->prepare('INSERT INTO pfm_records (store_name, record_id, payload) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = CURRENT_TIMESTAMP');
+            $stmt->execute([$store, $id, $payload]);
+        }
         respond(['ok' => true, 'item' => $record]);
     }
     if ($action === 'data.delete' && $method === 'POST') {
