@@ -13,6 +13,8 @@ function safe(value) {
 
 export function initSyncUI(db) {
   if (document.getElementById('pfm-sync-status')) return;
+  const conflictQueue = [];
+  let activeConflict = null;
   const status = document.createElement('button');
   status.id = 'pfm-sync-status';
   status.type = 'button';
@@ -40,7 +42,24 @@ export function initSyncUI(db) {
   window.addEventListener('pfm:sync-status', event => setStatus(event.detail.status, event.detail));
 
   function showConflict(conflict) {
-    if (document.getElementById('pfm-conflict-dialog')) return;
+    const existing = conflictQueue.findIndex(item => item.store === conflict.store && item.id === conflict.id);
+    if (activeConflict?.store === conflict.store && activeConflict?.id === conflict.id) {
+      activeConflict = conflict;
+      renderConflict();
+      return;
+    }
+    if (existing >= 0) conflictQueue[existing] = conflict;
+    else conflictQueue.push(conflict);
+    if (!activeConflict) {
+      activeConflict = conflictQueue.shift();
+      renderConflict();
+    }
+  }
+
+  function renderConflict() {
+    if (!activeConflict) return;
+    const conflict = activeConflict;
+    document.getElementById('pfm-conflict-dialog')?.remove();
     const dialog = document.createElement('section');
     dialog.id = 'pfm-conflict-dialog';
     dialog.className = 'pfm-conflict-backdrop';
@@ -70,9 +89,13 @@ export function initSyncUI(db) {
         try {
           await db.resolveConflict(conflict, button.dataset.choice);
           dialog.remove();
+          activeConflict = null;
+          if (conflictQueue.length) { activeConflict = conflictQueue.shift(); renderConflict(); }
         } catch (error) {
           const note = dialog.querySelector('.pfm-conflict-note');
-          note.textContent = `اعمال انتخاب انجام نشد: ${error.message}. هر دو نسخه همچنان حفظ شده‌اند؛ دوباره تلاش کنید.`;
+          note.textContent = error.status === 409
+            ? 'این رکورد دوباره در سرور تغییر کرده است؛ نسخه جدید سرور نمایش داده شد. دوباره انتخاب کنید.'
+            : `اعمال انتخاب انجام نشد: ${error.message}. هر دو نسخه همچنان حفظ شده‌اند؛ دوباره تلاش کنید.`;
           dialog.querySelectorAll('button').forEach(item => item.disabled = false);
           button.textContent = button.dataset.choice === 'local' ? 'استفاده از نسخه این دستگاه' :
             button.dataset.choice === 'server' ? 'استفاده از نسخه سرور' : 'حذف هر دو تغییر و بازگشت به نسخه قبلی';
@@ -81,6 +104,7 @@ export function initSyncUI(db) {
     });
   }
   window.addEventListener('pfm:sync-conflict', event => showConflict(event.detail));
+  window.addEventListener('pfm:sync-conflict-updated', event => showConflict(event.detail));
   window.addEventListener('pfm:conflict-resolved', () => {
     const dialog = document.getElementById('pfm-conflict-dialog');
     if (dialog) dialog.remove();
