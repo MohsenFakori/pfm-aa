@@ -59,7 +59,8 @@ function displayValue(key, value, related) {
     const found = collection.find(item => item.id === value);
     return found?.name || found?.title || 'مورد حذف‌شده یا نامشخص';
   }
-  if (key === 'status') return statusLabels[value] || String(value);\n  if (key === 'deletedAt') return value ? 'حذف‌شده' : 'فعال';
+  if (key === 'status') return statusLabels[value] || String(value);
+  if (key === 'deletedAt') return value ? 'حذف‌شده' : 'فعال';
   if (key === 'purpose') return purposeLabels[value] || String(value);
   if (key === 'amountUndetermined') return value ? 'نامشخص' : 'مبلغ مشخص';
   if (key === 'pinned') return value ? 'بله' : 'خیر';
