@@ -169,8 +169,29 @@ try {
         $store = (string)($data['store'] ?? '');
         $id = (string)($data['id'] ?? '');
         if (!validStore($store) || $id === '') respond(['ok' => false, 'error' => 'Invalid record'], 400);
-        $stmt = $db->prepare('DELETE FROM pfm_records WHERE store_name = ? AND record_id = ?');
-        $stmt->execute([$store, $id]);
+        if (array_key_exists('expectedUpdatedAt', $data)) {
+            $db->beginTransaction();
+            try {
+                $check = $db->prepare('SELECT payload FROM pfm_records WHERE store_name = ? AND record_id = ? FOR UPDATE');
+                $check->execute([$store, $id]);
+                $row = $check->fetch();
+                $current = $row ? json_decode($row['payload'], true) : null;
+                $stamp = is_array($current) ? ($current['updatedAt'] ?? null) : null;
+                if ($row && (string)$stamp !== (string)$data['expectedUpdatedAt']) {
+                    $db->rollBack();
+                    respond(['ok' => false, 'conflict' => true, 'current' => $current], 409);
+                }
+                $delete = $db->prepare('DELETE FROM pfm_records WHERE store_name = ? AND record_id = ?');
+                $delete->execute([$store, $id]);
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $e;
+            }
+        } else {
+            $stmt = $db->prepare('DELETE FROM pfm_records WHERE store_name = ? AND record_id = ?');
+            $stmt->execute([$store, $id]);
+        }
         respond(['ok' => true]);
     }
     if ($action === 'data.bulk' && $method === 'POST') {
